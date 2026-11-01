@@ -1,0 +1,40 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Great Circles-lamp toevoegen",
+        "description": "Tijdens het toevoegen loopt de lamp kort alle animaties door om ze te leren kennen.",
+        "data": {
+          "name": "Naam",
+          "host": "IP-adres of hostnaam",
+          "api_key": "API-sleutel (optioneel)"
+        }
+      },
+      "reconfigure": {
+        "title": "Verbinding met lamp wijzigen",
+        "data": {
+          "host": "IP-adres of hostnaam",
+          "api_key": "API-sleutel (optioneel)"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Kan de lamp niet bereiken.",
+      "invalid_auth": "De lamp negeert de opdrachten. Controleer de API-sleutel."
+    },
+    "abort": {
+      "already_configured": "Deze lamp is al toegevoegd.",
+      "reconfigure_successful": "Verbinding met de lamp bijgewerkt."
+    }
+  },
+  "entity": {
+    "select": {
+      "animation": { "name": "Animatie" }
+    },
+    "button": {
+      "next_animation": { "name": "Volgende animatie" },
+      "previous_animation": { "name": "Vorige animatie" },
+      "rescan": { "name": "Animaties opnieuw scannen" }
+    }
+  }
+}
