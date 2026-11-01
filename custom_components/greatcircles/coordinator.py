@@ -6,11 +6,12 @@ import logging
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import GreatCirclesLamp, LampError, LampState
-from .const import CONF_ANIMATIONS, DOMAIN, SCAN_INTERVAL
+from .const import CONF_ANIMATIONS, DEFAULT_AUTO_INTERVAL, DOMAIN, PATH_NEXT, SCAN_INTERVAL
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -32,6 +33,11 @@ class GreatCirclesCoordinator(DataUpdateCoordinator[LampState]):
         )
         self.lamp = lamp
         self.last_animation: str | None = None
+        # Auto-advance lives in HA, not in the lamp; the switch and number
+        # entities restore these after a restart.
+        self.auto_enabled = False
+        self.auto_interval: float = DEFAULT_AUTO_INTERVAL
+        self._auto_unsub: CALLBACK_TYPE | None = None
 
     @property
     def animations(self) -> list[dict[str, Any]]:
@@ -50,9 +56,44 @@ class GreatCirclesCoordinator(DataUpdateCoordinator[LampState]):
         return self._track(state)
 
     def _track(self, state: LampState) -> LampState:
+        if state.animation and state.animation != self.last_animation:
+            # Any change (auto, HA or the lamp's own buttons) restarts the countdown.
+            self.schedule_auto()
         if state.animation:
             self.last_animation = state.animation
         return state
+
+    @callback
+    def set_auto(self, enabled: bool | None = None, interval: float | None = None) -> None:
+        """Change auto-advance settings and restart the countdown."""
+        if enabled is not None:
+            self.auto_enabled = enabled
+        if interval is not None:
+            self.auto_interval = interval
+        self.schedule_auto()
+
+    @callback
+    def schedule_auto(self) -> None:
+        self.stop_auto()
+        if self.auto_enabled:
+            self._auto_unsub = async_call_later(self.hass, self.auto_interval, self._auto_next)
+
+    @callback
+    def stop_auto(self) -> None:
+        if self._auto_unsub is not None:
+            self._auto_unsub()
+            self._auto_unsub = None
+
+    async def _auto_next(self, _now: Any) -> None:
+        self._auto_unsub = None
+        if self.data is not None and self.data.is_on:
+            try:
+                self.push(await self.lamp.post(PATH_NEXT))
+            except LampError as err:
+                _LOGGER.warning("Auto-advance failed: %s", err)
+        # push() reschedules when the animation changed; make sure we keep going otherwise.
+        if self._auto_unsub is None:
+            self.schedule_auto()
 
     def push(self, state: LampState) -> None:
         """Use the page returned by a command as the new state."""

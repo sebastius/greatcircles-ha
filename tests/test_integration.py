@@ -142,3 +142,46 @@ async def test_rescan_and_reconfigure(hass: HomeAssistant, lamp_server, socket_e
     finally:
         await hass.config_entries.async_unload(entry.entry_id)
         await moved.close()
+
+
+async def test_auto_advance(hass: HomeAssistant, lamp_server):
+    from datetime import timedelta
+    from homeassistant.util import dt as dt_util
+    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+
+    player = lamp_server.app["player"]
+    player.cur = 0
+    await add_lamp(hass, lamp_server)
+    assert hass.states.get("switch.woonkamer_auto_advance").state == "off"
+    assert hass.states.get("number.woonkamer_auto_advance_interval").state == "300"
+
+    await hass.services.async_call("number", "set_value", {"entity_id": "number.woonkamer_auto_advance_interval", "value": 60}, blocking=True)
+    await hass.services.async_call("switch", "turn_on", {"entity_id": "switch.woonkamer_auto_advance"}, blocking=True)
+
+    async def wait(seconds):
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=seconds))
+        await hass.async_block_till_done()
+
+    await wait(30)
+    assert player.cur == 0
+    await wait(61)
+    assert player.cur == 1
+    assert hass.states.get("light.woonkamer").attributes["effect"] == "Rutherford"
+
+    # lamp off: no stepping
+    await hass.services.async_call("light", "turn_off", {"entity_id": "light.woonkamer"}, blocking=True)
+    await wait(200)
+    assert player.cur == 1 and player.is_off()
+
+    await hass.services.async_call("switch", "turn_off", {"entity_id": "switch.woonkamer_auto_advance"}, blocking=True)
+    await hass.services.async_call("light", "turn_on", {"entity_id": "light.woonkamer"}, blocking=True)
+    await wait(400)
+    assert player.cur == 1
+
+
+async def test_color_row_served(hass: HomeAssistant, lamp_server, hass_client):
+    await add_lamp(hass, lamp_server)
+    client = await hass_client()
+    resp = await client.get("/greatcircles/frontend/greatcircles-color-row.js")
+    assert resp.status == 200
+    assert "greatcircles-color-row" in await resp.text()

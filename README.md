@@ -23,8 +23,9 @@ For every lamp you get:
 | Animation (select) | Pick an animation (Lorenz, Fire, Gradient, Spots, …) |
 | Next / previous animation (buttons) | Step through the animations |
 | Number entities | Sliders for each animation's settings (speed, fade, exponent, …) and gamma |
-| Text entities | Each animation's colours as `#rrggbb` |
+| Text entities | Each animation's colours as `#rrggbb` (see the colour picker below) |
 | Select entities | Multiple-choice settings of an animation, where the firmware has them |
+| Auto-advance (switch) + interval (number, seconds) | Go to the next animation automatically while the lamp is on |
 | Rescan animations (button) | Re-learn the animation list, e.g. after a firmware update |
 
 The lamp only exposes an animation's settings while that animation is running, so
@@ -79,6 +80,22 @@ entities:
 ```
 
 Entity IDs depend on the name you give the lamp and on your Home Assistant language.
+
+### Colour picker
+
+Home Assistant has no colour entity type, so colours are text entities. The
+integration ships a dashboard row that shows them as a real colour picker; it is
+loaded automatically, no extra resource needed:
+
+```yaml
+type: entities
+entities:
+  - type: custom:greatcircles-color-row
+    entity: text.great_circles_lorenz_color_a
+```
+
+Auto-advance runs in Home Assistant, not on the lamp. Its countdown restarts
+whenever the animation changes, also when you change it by hand.
 
 ## Development
 

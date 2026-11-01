@@ -29,12 +29,30 @@
   },
   "entity": {
     "select": {
-      "animation": { "name": "Animatie" }
+      "animation": {
+        "name": "Animatie"
+      }
     },
     "button": {
-      "next_animation": { "name": "Volgende animatie" },
-      "previous_animation": { "name": "Vorige animatie" },
-      "rescan": { "name": "Animaties opnieuw scannen" }
+      "next_animation": {
+        "name": "Volgende animatie"
+      },
+      "previous_animation": {
+        "name": "Vorige animatie"
+      },
+      "rescan": {
+        "name": "Animaties opnieuw scannen"
+      }
+    },
+    "switch": {
+      "auto_advance": {
+        "name": "Automatisch wisselen"
+      }
+    },
+    "number": {
+      "auto_interval": {
+        "name": "Wisseltijd"
+      }
     }
   }
 }

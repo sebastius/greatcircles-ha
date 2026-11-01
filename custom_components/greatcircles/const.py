@@ -8,6 +8,11 @@ CONF_ANIMATIONS = "animations"
 
 SCAN_INTERVAL = timedelta(seconds=15)
 
+# Auto-advance ("automatically go to the next animation") defaults, seconds.
+DEFAULT_AUTO_INTERVAL = 300
+MIN_AUTO_INTERVAL = 10
+MAX_AUTO_INTERVAL = 3600
+
 MANUFACTURER = "Brainsmoke"
 MODEL = "Great Circles (leddriver3d)"
 

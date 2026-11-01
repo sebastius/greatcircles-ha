@@ -29,12 +29,30 @@
   },
   "entity": {
     "select": {
-      "animation": { "name": "Animation" }
+      "animation": {
+        "name": "Animation"
+      }
     },
     "button": {
-      "next_animation": { "name": "Next animation" },
-      "previous_animation": { "name": "Previous animation" },
-      "rescan": { "name": "Rescan animations" }
+      "next_animation": {
+        "name": "Next animation"
+      },
+      "previous_animation": {
+        "name": "Previous animation"
+      },
+      "rescan": {
+        "name": "Rescan animations"
+      }
+    },
+    "switch": {
+      "auto_advance": {
+        "name": "Auto-advance"
+      }
+    },
+    "number": {
+      "auto_interval": {
+        "name": "Auto-advance interval"
+      }
     }
   }
 }

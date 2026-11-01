@@ -1,12 +1,18 @@
 {
   "domain": "greatcircles",
   "name": "Brainsmoke Great Circles",
-  "codeowners": ["@sebastius"],
+  "codeowners": [
+    "@sebastius"
+  ],
   "config_flow": true,
+  "dependencies": [
+    "frontend",
+    "http"
+  ],
   "documentation": "https://github.com/sebastius/greatcircles-ha",
   "integration_type": "device",
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/sebastius/greatcircles-ha/issues",
   "requirements": [],
-  "version": "1.0.0"
+  "version": "1.1.0"
 }
