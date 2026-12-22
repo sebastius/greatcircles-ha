@@ -1,0 +1,214 @@
+diff --git a/firmware/esp32/README.md b/firmware/esp32/README.md
+index 7b5f3c9..a875ba2 100644
+--- a/firmware/esp32/README.md
++++ b/firmware/esp32/README.md
+@@ -31,6 +31,20 @@ ctrl-d
+ For spheres other than the default 'greatcircles', replace `tools/flash.sh` with 
+ `tools/flash.sh <configuration>` (see: [[conf]](conf/)).
+ 
++## Home Assistant (optional)
++
++With an MQTT broker, the sphere shows up in Home Assistant by itself:
++
++```
++tools/micropython_screen.sh
++ctrl-c
++>>>setup_mqtt()
++(enter broker address, credentials & device name, will be stored in flash)
++ctrl-d
++```
++
++The connection is not encrypted.
++
+ ## Build firmware
+ 
+ ```bash
+diff --git a/firmware/esp32/fs/config.py b/firmware/esp32/fs/config.py
+index fc77b9f..55baf8d 100644
+--- a/firmware/esp32/fs/config.py
++++ b/firmware/esp32/fs/config.py
+@@ -8,6 +8,9 @@ use_tls, key_file, cert_file = False, None, None
+ 
+ api_key = None
+ 
++mqtt_host, mqtt_port, mqtt_user, mqtt_password = None, 1883, None, None
++mqtt_name, mqtt_discovery_prefix = "Great Circles", "homeassistant"
++
+ uart_baudrate, uart_rx, uart_tx = 1000000, None, None
+ 
+ pulse_width, pulse_width_max, pulse_width_min = None, None, None
+@@ -70,6 +73,32 @@ def reload_failsafe():
+ 
+     del config
+ 
++def reload_mqtt():
++    global mqtt_host, mqtt_port, mqtt_user, mqtt_password, mqtt_name, mqtt_discovery_prefix
++    config = load_json("/secret/mqtt.json")
++
++    mqtt_host = None
++    if config != None and config.get('host'):
++        mqtt_host = str(config['host'])
++        mqtt_port = int(config.get('port', 1883))
++        mqtt_user = config.get('user')
++        mqtt_password = config.get('password')
++        mqtt_name = str(config.get('name', mqtt_name))
++        mqtt_discovery_prefix = str(config.get('discovery_prefix', mqtt_discovery_prefix))
++
++    del config
++
++def write_mqtt_conf(host, port, user, password, name):
++
++    import ujson
++    with open("/secret/mqtt.json", "w") as f:
++        ujson.dump( {
++            'host': host, 'port': port, 'user': user, 'password': password, 'name': name,
++            'discovery_prefix': mqtt_discovery_prefix,
++        }, f)
++
++    reload_mqtt()
++
+ def write_network_conf(essid, password):
+ 
+     import ujson
+@@ -104,6 +133,7 @@ def reload():
+     global pulse_width, pulse_width_min, pulse_width_max
+     reload_network()
+     reload_failsafe()
++    reload_mqtt()
+ 
+     config = load_json("/secret/httpd.json")
+ 
+diff --git a/firmware/esp32/fs/configform.py b/firmware/esp32/fs/configform.py
+index cac564a..fe45dcb 100644
+--- a/firmware/esp32/fs/configform.py
++++ b/firmware/esp32/fs/configform.py
+@@ -25,6 +25,7 @@ class ConfigElem:
+             self._caption = htmlencode(caption)
+         else:
+             self._caption = None
++        self.caption = caption
+         self._update()
+ 
+     # pre-calculate dynamically generated html
+@@ -111,6 +112,9 @@ class ConfigGroup(ConfigElem):
+     def __contains__(self, name):
+         return name in self._dict
+ 
++    def items(self):
++        return tuple(self._list)
++
+     def _lookup(self, path_list, ix):
+         if len(path_list) <= ix or path_list[ix] not in self._dict:
+             raise ValueError("bad path")
+@@ -323,6 +327,7 @@ class MultipleChoice(ConfigFormElem):
+     def __init__(self, choices, getter, setter, caption=None):
+         self.getter = getter
+         self.setter = setter
++        self.choices = tuple(choices)
+         self._choices_esc = tuple('<button name="value" value="{}"{{}} >{}</button>'.format(i, htmlencode(v)) for i,v in enumerate(choices))
+         super().__init__(caption=caption)
+         self._set_css_class('multiple_choice')
+diff --git a/firmware/esp32/fs/main.py b/firmware/esp32/fs/main.py
+index 2850cce..73bef5c 100644
+--- a/firmware/esp32/fs/main.py
++++ b/firmware/esp32/fs/main.py
+@@ -26,6 +26,10 @@ def failsafe():
+     from setup import failsafe_interactive
+     failsafe_interactive()
+ 
++def setup_mqtt():
++    from setup import mqtt_interactive
++    mqtt_interactive()
++
+ wifi.connect(wait=False)
+ 
+ leds = model.load()
+@@ -150,9 +154,28 @@ if config.button_next:
+ if config.button_previous:
+     button(config.button_previous, on_down=player.previous, pull=machine.Pin.PULL_UP)
+ 
++mqtt_client = None
++
++def start_mqtt():
++    global mqtt_client
++    try:
++        from mqtt import MQTT
++        mqtt_client = MQTT(player, form, cur_animation)
++        mqtt_client.start()
++    except Exception as err:
++        from sys import print_exception
++        print ("Failed starting MQTT")
++        print_exception(err)
++
++def stop_mqtt():
++    if mqtt_client != None:
++        mqtt_client.stop()
++
+ # normal mode
+ try:
+     server.start()
++    if config.mqtt_host != None and wifi.is_connected():
++        start_mqtt()
+     gc.collect()
+     if not wifi.fallback():
+         if wifi.is_failsafe_configured():
+@@ -161,6 +184,7 @@ try:
+             wait_for_interrupt()
+ 
+     print("[dropping to failsafe mode]")
++    stop_mqtt()
+     csrf.invalidate_tokens()
+     info = wifi.info()
+     wifi.disconnect()
+@@ -172,6 +196,7 @@ try:
+     wifi.connect_ap(wait=True)
+     wait_for_interrupt()
+ finally:
++    stop_mqtt()
+     player.stop()
+     try:
+         server.stop()
+diff --git a/firmware/esp32/fs/player.py b/firmware/esp32/fs/player.py
+index 26a1f31..9b00d3d 100644
+--- a/firmware/esp32/fs/player.py
++++ b/firmware/esp32/fs/player.py
+@@ -50,6 +50,13 @@ class Player:
+         else:
+             return self._ani[self._cur][0]
+ 
++    # like get_selected(), but also when turned off
++    def get_current(self):
++        return self._ani[self._cur][0]
++
++    def get_names(self):
++        return [ name for name, _ in self._ani ]
++
+     def select(self, name):
+         for i in range(len(self._ani)):
+             if self._ani[i][0] == name:
+diff --git a/firmware/esp32/fs/setup.py b/firmware/esp32/fs/setup.py
+index f7898e7..6e899dd 100644
+--- a/firmware/esp32/fs/setup.py
++++ b/firmware/esp32/fs/setup.py
+@@ -67,3 +67,21 @@ def failsafe_interactive():
+     config.write_failsafe_conf(essid, password, ip, auto_fall_back)
+ 
+ 
++def mqtt_interactive():
++
++    host = query("mqtt broker (hostname or IP, '-' to disable)", default=config.mqtt_host)
++    if host in ('', '-'):
++        config.write_mqtt_conf(None, 1883, None, None, config.mqtt_name)
++        return
++
++    port = int(query("port", default=config.mqtt_port))
++    user = query("user ('-' for none)", default=config.mqtt_user)
++    password = None
++    if user in ('', '-'):
++        user = None
++    else:
++        password = query("password", default=config.mqtt_password)
++
++    name = query("device name in Home Assistant", default=config.mqtt_name)
++
++    config.write_mqtt_conf(host, port, user, password, name)

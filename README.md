@@ -1,119 +1,111 @@
-# Great Circles for Home Assistant
+# Great Circles in Home Assistant, over MQTT
 
-<img src="custom_components/greatcircles/brand/icon.png" alt="" width="96" align="right">
+<img src="icon.png" alt="" width="96" align="right">
 
-A custom Home Assistant integration for the **Great Circles** LED lamp by
-[brainsmoke](https://github.com/brainsmoke), running the
-[leddriver3d](https://github.com/brainsmoke/leddriver3d) firmware.
+MQTT support for the firmware of the **Great Circles** LED lamp by
+[brainsmoke](https://github.com/brainsmoke)
+([leddriver3d](https://github.com/brainsmoke/leddriver3d)). The lamp announces itself to
+Home Assistant using MQTT discovery: no plugin needed.
 
-Fully local: it talks to the lamp's own web interface over your network, no cloud.
-Each lamp becomes its own device, so you can add as many as you have.
+> **Unofficial.** Not affiliated with or endorsed by brainsmoke.
 
-> **Unofficial.** This project is not affiliated with or endorsed by brainsmoke.
-> All credit for the lamp, its design and its firmware goes to
-> [brainsmoke/leddriver3d](https://github.com/brainsmoke/leddriver3d).
+This repository used to contain a custom integration (HACS plugin), which this replaces.
+The old code is still available in the git history.
 
-## Features
+This has been submitted to leddriver3d as
+[pull request #1](https://github.com/brainsmoke/leddriver3d/pull/1). Once that is merged, you no
+longer need this repository.
 
-For every lamp you get:
+## What you get
 
-| Entity | What it does |
-|---|---|
-| Light | On/off, brightness, **effect** = animation, RGB colour = first colour of the running animation |
-| Animation (select) | Pick an animation (Lorenz, Fire, Gradient, Spots, …) |
-| Next / previous animation (buttons) | Step through the animations |
-| Number entities | Sliders for each animation's settings (speed, fade, exponent, …) and gamma |
-| Text entities | Each animation's colours as `#rrggbb` (see the colour picker below) |
-| Select entities | Multiple-choice settings of an animation, where the firmware has them |
-| Auto-advance (switch) + interval (number, seconds) | Go to the next animation automatically while the lamp is on |
-| Rescan animations (button) | Re-learn the animation list, e.g. after a firmware update |
+- A light: on/off, brightness, animation (as effect) and colour (the first colour of the
+  running animation)
+- A select for the animation, and next / previous buttons
+- Gamma, and every setting of every animation, also of those not currently running.
+  Additional colours are text fields (`#rrggbb`)
 
-The lamp only exposes an animation's settings while that animation is running, so
-those entities are *unavailable* the rest of the time.
+Changes made in the lamp's own web interface show up in Home Assistant as well.
 
 ## Installation
 
-### HACS (custom repository)
+You need an MQTT broker (for example the Mosquitto add-on), the MQTT integration in Home
+Assistant, and a lamp that can be reached over USB serial and already runs the leddriver3d
+firmware. Reflashing is not needed, `umqtt` is part of the pre-built firmware.
 
-1. In HACS, open the menu (⋮) → **Custom repositories**.
-2. Add `https://github.com/sebastius/greatcircles-ha` with type **Integration**.
-3. Install **Brainsmoke Great Circles** and restart Home Assistant.
+If you used the old plugin: remove it from Home Assistant first, or the lamp shows up twice.
 
-### Manual
-
-Copy `custom_components/greatcircles` into the `custom_components` folder of your
-Home Assistant configuration directory, then restart Home Assistant.
-
-## Setup
-
-**Settings → Devices & services → Add integration → "Brainsmoke Great Circles"**, then enter:
-
-- **Name**: e.g. *Living room*
-- **Host**: the lamp's IP address or host name
-- **API key**: the key configured in the lamp's firmware (optional, see below)
-
-While it's being added, the lamp quickly steps through all its animations once to learn
-them, then returns to where it was.
-
-Give the lamp a fixed IP address (a DHCP reservation in your router). If the address
-changes anyway, use **⋮ → Reconfigure** on the lamp's entry.
-
-## How it works
-
-The firmware has no JSON API, so the integration reads the lamp's web page (`GET /`,
-every 15 seconds) and sends the same form POSTs as the web interface (`/on`, `/off`,
-`/next`, `/brightness`, `/ani/<animation>/<setting>`), with an `X-API-Key` header when a
-key is configured. It also uses the page's CSRF token, which is why it works without a
-key too.
-
-There is no "select animation" command in the firmware, so choosing an animation steps
-through them with `/next` / `/previous`, taking the shortest way round.
-
-## Example card
-
-```yaml
-type: entities
-entities:
-  - light.great_circles
-  - select.great_circles_animation
-  - number.great_circles_gamma
-```
-
-Entity IDs depend on the name you give the lamp and on your Home Assistant language.
-
-### Colour picker
-
-Home Assistant has no colour entity type, so colours are text entities. The
-integration ships a dashboard row that shows them as a real colour picker; it is
-loaded automatically, no extra resource needed:
-
-```yaml
-type: entities
-entities:
-  - type: custom:greatcircles-color-row
-    entity: text.great_circles_lorenz_color_a
-```
-
-Auto-advance runs in Home Assistant, not on the lamp. Its countdown restarts
-whenever the animation changes, also when you change it by hand.
-
-## Development
-
-`tests/` runs the integration in a real Home Assistant test instance against a simulated
-lamp. The simulator uses the firmware's own `configform.py`, which the tests download
-from a pinned commit of [leddriver3d](https://github.com/brainsmoke/leddriver3d) on the
-first run (it isn't included in this repository).
+Get the code. The patch is made against leddriver3d commit `cd4984a`:
 
 ```bash
-pip install pytest-homeassistant-custom-component
-cd tests && pytest
+git clone https://github.com/sebastius/greatcircles-ha
+git clone https://github.com/brainsmoke/leddriver3d
+cd leddriver3d
+git checkout cd4984a
+git apply ../greatcircles-ha/leddriver3d-mqtt.patch
+cp ../greatcircles-ha/mqtt.py firmware/esp32/fs/
+cd firmware/esp32/fs
 ```
+
+**Do not simply upload the patched files.** Your lamp may run an older version, and the current
+`main.py` does not start with an older `conf/load.py`. Instead, patch the files that are on the
+lamp. This needs `ampy` (`pip install adafruit-ampy`):
+
+```bash
+export ESPTTY=/dev/ttyUSB0
+mkdir -p ../lamp ../lamp-backup
+(
+  set -e
+  for f in config.py configform.py player.py setup.py main.py; do
+    ampy -p "$ESPTTY" get /$f ../lamp-backup/$f
+    cp ../lamp-backup/$f ../lamp/$f
+    git diff -- $f | patch ../lamp/$f
+  done
+) && echo "OK to upload"
+```
+
+Messages like `Hunk #2 succeeded at 144 (offset -10 lines)` are fine. Only continue if it ends with
+`OK to upload`:
+
+```bash
+ampy -p "$ESPTTY" put mqtt.py /mqtt.py
+for f in config.py configform.py player.py setup.py main.py; do
+  ampy -p "$ESPTTY" put ../lamp/$f /$f
+done
+../tools/micropython_screen.sh
+```
+
+The original files are in `../lamp-backup`, upload those to go back.
+
+Press ctrl-C, run `setup_mqtt()`, enter the broker's details, and restart with ctrl-D.
+Without these settings MQTT stays off.
+
+## Good to know
+
+- MQTT runs in its own thread, next to the existing frame queue, so that the LEDs keep
+  getting their frames.
+- There is no TLS: its handshake would stall the animation. MQTT traffic, including the
+  broker password, is unencrypted, so keep it on a network you trust.
+- Home Assistant only has a colour wheel for lights, so the additional colours are hex codes. The
+  lamp's own web page has proper colour pickers, use the *Visit* link on the device page.
+
+## Which lamps?
+
+Used on a real Great Circles lamp. The code follows the firmware's own settings form, so it is not
+specific to that model. These ESP32 configurations were only tested in a simulation on a PC,
+against a real MQTT broker:
+
+| Configuration | |
+|---|---|
+| `greatcircles` | works on a real lamp |
+| `greatcircles_v1`, `aluball`, `chiral_big`, `chiral_tiling`, `minipoly`, `odsphere`, `odsphere_orig` | works in simulation |
+| `obegraensad` | works in simulation, after fixing a typo in its `conf/load.py` (`'animation'=Gradient` should be `'animation':Gradient`), without that the firmware does not start, with or without MQTT |
+
+It does not apply to the parts of leddriver3d that do not use the ESP32 firmware, such as the
+Padauk and STM32 code.
 
 ## Disclaimer
 
-This entire project (code, tests, documentation and icon) was written by an AI coding
-assistant, guided and tested on a real lamp by a human. Review it as you would any other
-third-party code before you rely on it.
+Written by an AI coding assistant, guided by a human. Review it before you rely on it.
 
 ## License
 
