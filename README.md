@@ -12,10 +12,6 @@ Home Assistant using MQTT discovery: no plugin needed.
 This repository used to contain a custom integration (HACS plugin), which this replaces.
 The old code is still available in the git history.
 
-This has been submitted to leddriver3d as
-[pull request #1](https://github.com/brainsmoke/leddriver3d/pull/1). Once that is merged, you no
-longer need this repository.
-
 ## What you get
 
 - A light: on/off, brightness, animation (as effect) and colour (the first colour of the
